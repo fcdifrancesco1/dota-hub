@@ -40,13 +40,13 @@ export default function BetweenMapsCard({ item, large = false }) {
       <div
         onClick={onClick}
         className={large
-          ? 'glass-panel rounded-3xl p-6 sm:p-7 shadow-xl border border-dashed border-red-500/40 hover:border-amber-500/50 transition-[color,background-color,border-color,opacity,transform] cursor-pointer flex flex-col justify-between'
-          : `${STRIP_CARD} bg-surface/80 hover:bg-surface ring-1 ring-red-500/15`}
+          ? 'glass-panel rounded-3xl p-6 sm:p-7 shadow-xl border border-dashed border-line-strong hover:border-white/20 transition-[color,background-color,border-color,opacity,transform] cursor-pointer flex flex-col justify-between'
+          : `${STRIP_CARD} bg-surface/80 hover:bg-surface ring-1 ring-line`}
       >
         <div className={`flex items-center justify-between text-xs text-gray-400 border-b border-line ${large ? 'pb-3 mb-4 text-xs' : 'mb-2 pb-1.5'}`}>
           <span className="font-semibold truncate max-w-[200px] text-amber-500">{item.tourneyName || 'Torneio oficial'}</span>
-          <span className="flex items-center gap-1 font-medium text-red-500 bg-surface-2 border border-line px-2 py-0.5 rounded whitespace-nowrap">
-            <Hourglass className="w-3 h-3" /> Entre mapas
+          <span className="flex items-center gap-1 font-medium text-gray-300 bg-surface-2 border border-line px-2 py-0.5 rounded whitespace-nowrap">
+            <Hourglass className="w-3 h-3" aria-hidden="true" /> Entre mapas
           </span>
         </div>
 

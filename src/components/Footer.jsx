@@ -96,7 +96,7 @@ export default function Footer() {
         </div>
 
         {/* Linha Final de Copyright */}
-        <div className="pt-8 border-t border-line flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-gray-500">
+        <div className="pt-8 border-t border-line flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-gray-400">
           <div>
             © {new Date().getFullYear()} {SITE_CONFIG.name}. Todos os direitos reservados. Dota 2 é marca registrada da Valve Corporation.
           </div>

@@ -10,5 +10,12 @@
         "reason": "Agent: theme('fontFamily.sans') resolves to the Segoe UI Variable stack that DESIGN.md typography declares"
       }
     ]
+  },
+  "hook": {
+    "enabled": true,
+    "limits": {
+      "maxFindings": 5,
+      "maxChars": 8000
+    }
   }
 }

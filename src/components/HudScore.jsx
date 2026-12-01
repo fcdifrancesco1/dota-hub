@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sun, Moon } from 'lucide-react';
+import { Sun, Moon, Triangle } from 'lucide-react';
 
 const fmtClock = (secs) => {
   const s = Math.max(0, Math.floor(secs || 0));
@@ -11,7 +11,7 @@ function SeriesTicks({ wins, total, side }) {
   return (
     <span className={`absolute top-1 flex gap-0.5 ${side === 'left' ? 'left-2 flex-row-reverse' : 'right-2'}`} aria-hidden="true">
       {Array.from({ length: total }, (_, i) => (
-        <span key={i} className={`h-3.5 w-1.5 ${side === 'left' ? '-skew-x-[18deg]' : 'skew-x-[18deg]'} ${i < (wins || 0) ? 'bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,0.6)]' : 'bg-white/10'}`} />
+        <span key={i} className={`h-3.5 w-1.5 ${side === 'left' ? '-skew-x-[18deg]' : 'skew-x-[18deg]'} ${i < (wins || 0) ? 'bg-amber-300' : 'bg-white/10'}`} />
       ))}
     </span>
   );
@@ -24,11 +24,13 @@ function SeriesTicks({ wins, total, side }) {
  */
 export default function HudScore({ radKills, direKills, duration, radWins, direWins, winsNeeded = 2, goldLead = 0, large = false }) {
   // Ciclo do jogo: 5 min de dia, 5 de noite, começando de dia
+  // Valve manda 0 durante o draft e o tempo de estratégia: ainda não começou
+  const preGame = !(duration > 0) && !radKills && !direKills;
   const night = duration > 0 && Math.floor(duration / 300) % 2 === 1;
   const kills = `font-sans font-bold leading-none text-white tabular-nums [text-shadow:0_2px_6px_rgba(0,0,0,0.6)] ${large ? 'text-3xl sm:text-7xl' : 'text-4xl lg:text-5xl'}`;
   const goldChip = goldLead !== 0 && (
     <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/50 font-semibold text-amber-300 tabular-nums ${large ? 'text-xs' : 'text-[11px]'}`}>
-      <span className="text-emerald-400 text-[9px]" aria-hidden="true">▲</span>
+      <Triangle className="w-2 h-2 fill-current text-emerald-400" aria-hidden="true" />
       {(Math.abs(goldLead) / 1000).toFixed(1)}k
       <span className="sr-only"> de ouro a mais</span>
     </span>
@@ -43,7 +45,9 @@ export default function HudScore({ radKills, direKills, duration, radWins, direW
           style={{ clipPath: 'polygon(0 0, 100% 0, 88% 100%, 12% 100%)' }}
         >
           {night ? <Moon className="w-4 h-4 text-sky-200" aria-label="Noite" /> : <Sun className="w-4 h-4 text-amber-200" aria-label="Dia" />}
-          <time className={`font-sans font-bold text-white tabular-nums ${large ? 'text-sm sm:text-lg' : 'text-sm'}`}>{fmtClock(duration)}</time>
+          {preGame
+            ? <span className={`font-sans font-semibold text-gray-300 ${large ? 'text-xs sm:text-sm' : 'text-xs'}`}>Pré-jogo</span>
+            : <time className={`font-sans font-bold text-white tabular-nums ${large ? 'text-sm sm:text-lg' : 'text-sm'}`}>{fmtClock(duration)}</time>}
         </div>
         {winsNeeded > 1 && <>
           <SeriesTicks wins={radWins} total={winsNeeded} side="left" />

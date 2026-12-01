@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Tv,
   CheckCircle2,
   XCircle,
   Swords,
@@ -22,6 +21,8 @@ import {
 import TeamLogo from '../utils/teamLogos';
 import TournamentChip from './TournamentChip';
 import HudScore from './HudScore';
+import { MatchStreamPlayer } from './LiveStreams';
+import { useApp } from '../context/AppContext';
 
 // Lê o primeiro valor definido entre possíveis nomes de campo da API (sem inventar números)
 function pick(obj, keys) {
@@ -94,6 +95,7 @@ export default function LiveMatchDetail({
   onOpenTeamProfile,
   onSelectHero
 }) {
+  const { liveGames } = useApp();
   const [loading, setLoading] = useState(!game?.players?.length);
   const [matchData, setMatchData] = useState(game || null);
   const [mapsList, setMapsList] = useState([]);
@@ -377,7 +379,7 @@ export default function LiveMatchDetail({
           <div className="flex items-center gap-2">
             <Swords className="w-4 h-4 text-amber-400" />
             <h3 className="text-xs font-semibold text-white">
-              Ordem do Draft (Captain&apos;s Mode: Picks & Bans)
+              Ordem do draft (picks e bans)
             </h3>
           </div>
           <div className="flex items-center gap-2 text-[11px] font-mono">
@@ -457,11 +459,11 @@ export default function LiveMatchDetail({
                     >
                       <span className="truncate">{item.name}</span>
                       {unknown ? (
-                        <span className="text-[7px] sm:text-[11px] text-gray-600 shrink-0">?</span>
+                        <span className="text-[11px] text-gray-500 shrink-0">?</span>
                       ) : item.alive ? (
                         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isRadiant ? 'bg-emerald-400' : 'bg-rose-400'}`} />
                       ) : (
-                        <span className="text-[7px] sm:text-[11px] text-rose-500 font-medium shrink-0">✕</span>
+                        <span className="text-[11px] text-rose-500 font-medium shrink-0">✕</span>
                       )}
                     </div>
                   );
@@ -484,7 +486,7 @@ export default function LiveMatchDetail({
             logoUrl={isRadiant ? (matchData?.logoA || logoA) : (matchData?.logoB || logoB)}
             className="w-5 h-5 rounded shrink-0"
           />
-          <span className={`w-3 h-3 rounded-full ${isRadiant ? 'bg-emerald-400' : 'bg-rose-500'} animate-pulse`} />
+          <span className={`w-3 h-3 rounded-full ${isRadiant ? 'bg-emerald-400' : 'bg-rose-500'}`} aria-hidden="true" />
           <h3 className={`text-sm font-semibold ${isRadiant ? 'text-emerald-400' : 'text-rose-400'}`}>
             {teamName} ({isRadiant ? 'Radiant' : 'Dire'})
           </h3>
@@ -817,31 +819,31 @@ export default function LiveMatchDetail({
   return (
     <div className="space-y-6">
       {/* CABEÇALHO: STATUS, PLACAR E MAPAS DA SÉRIE */}
-      <section className="relative overflow-hidden rounded-3xl border border-rose-500/30 glass-panel p-5 sm:p-8 shadow-2xl">
+      <section className="relative overflow-hidden rounded-3xl border border-line glass-panel p-5 sm:p-8 shadow-2xl">
 
         <div className="relative flex items-center justify-center gap-1.5 sm:gap-2 flex-wrap text-[11px] sm:text-xs">
-          <span className="flex items-center gap-1.5 font-semibold text-rose-400 bg-rose-500/20 border border-rose-500/30 px-3 py-1 rounded-full">
-            <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
+          <span className="flex items-center gap-1.5 font-semibold text-red-300 bg-red-500/15 border border-red-500/30 px-3 py-1 rounded-full tabular-nums">
+            <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />
             Ao vivo {timeFormatted ? `· ${timeFormatted}` : ''}
           </span>
-          <TournamentChip leagueId={leagueId} name={leagueName} suffix={` (${formatStr})`} />
+          <TournamentChip leagueId={leagueId} name={leagueName} suffix={` (${formatStr.replace('BO', 'MD')})`} />
           {hasSeries && (
             <span className="text-gray-200 font-semibold bg-surface-2 border border-line px-2.5 py-1 rounded-full">
               Série <span className="text-emerald-400">{seriesA}</span> × <span className="text-rose-400">{seriesB}</span> · Mapa {seriesA + seriesB + 1}
             </span>
           )}
           {matchData?.spectators > 0 && (
-            <span className="text-cyan-400 font-mono bg-cyan-500/10 border border-cyan-500/20 px-2.5 py-1 rounded-full flex items-center gap-1">
-              <Eye className="w-3 h-3" /> {matchData.spectators.toLocaleString()} assistindo na GOTV
+            <span className="text-gray-400 tabular-nums px-1 py-1 flex items-center gap-1">
+              <Eye className="w-3 h-3" aria-hidden="true" /> {matchData.spectators.toLocaleString()} assistindo na GOTV
             </span>
           )}
           {matchData?.roshan_respawn_timer !== undefined && matchData?.roshan_respawn_timer !== null && (
             matchData.roshan_respawn_timer > 0 ? (
-              <span className="text-amber-400 font-mono bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-full">
+              <span className="text-gray-200 tabular-nums bg-surface-2 border border-line px-2.5 py-1 rounded-full">
                 Roshan volta em {Math.floor(matchData.roshan_respawn_timer / 60)}m {matchData.roshan_respawn_timer % 60}s
               </span>
             ) : (
-              <span className="text-emerald-400 font-mono bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-full">
+              <span className="text-gray-200 bg-surface-2 border border-line px-2.5 py-1 rounded-full">
                 Roshan no Pit
               </span>
             )
@@ -850,7 +852,7 @@ export default function LiveMatchDetail({
             type="button"
             onClick={() => syncMatchData(true)}
             title="Atualizar dados agora"
-            className="text-emerald-400/90 hover:text-emerald-300 font-mono bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 px-2.5 py-1 rounded-full flex items-center gap-1 transition-[color,background-color,border-color,opacity,transform]"
+            className="text-gray-400 hover:text-white tabular-nums bg-surface-2 border border-line hover:border-line-strong px-2.5 py-1 rounded-full flex items-center gap-1 transition-colors"
           >
             <RefreshCw className={`w-3 h-3 ${syncing ? 'animate-spin' : ''}`} /> {syncing ? 'Sincronizando...' : `Atualizado às ${lastSync}`}
           </button>
@@ -874,18 +876,10 @@ export default function LiveMatchDetail({
           {scoreboardTeam('dire')}
         </div>
 
-        {game.streamUrl && (
-          <div className="relative mt-6 flex justify-center">
-            <a
-              href={game.streamUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-2 px-5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 font-semibold text-xs transition-[color,background-color,border-color,opacity,transform] shadow-md"
-            >
-              <Tv className="w-4 h-4" /> Assistir transmissão ao vivo
-            </a>
-          </div>
-        )}
+        {/* Transmissão: os canais desta partida, para assistir sem voltar para a Central */}
+        <div className="relative mt-6">
+          <MatchStreamPlayer liveGames={liveGames} teamA={teamAName} teamB={teamBName} fallbackUrl={game.streamUrl} />
+        </div>
 
         {/* Mapas da série */}
         {mapsList.length > 1 && (
@@ -906,16 +900,16 @@ export default function LiveMatchDetail({
                   <span className="font-semibold">({m.radiant_score} : {m.dire_score})</span>
                 )}
                 {m.is_live ? (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-rose-500/30 text-rose-300 text-[11px] font-semibold border border-rose-500/50">
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-ping" /> AO VIVO
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-500/15 text-red-300 text-[11px] font-semibold border border-red-500/30">
+                    <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" aria-hidden="true" /> Ao vivo
                   </span>
                 ) : m.is_finished ? (
                   <span className={`text-[11px] px-1.5 py-0.5 rounded font-medium border ${
                     activeMapIndex === idx
                       ? 'bg-black/20 text-on-accent border-black/30'
-                      : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                      : 'bg-surface text-gray-400 border-line'
                   }`}>
-                    FINALIZADO
+                    Finalizado
                   </span>
                 ) : null}
               </button>

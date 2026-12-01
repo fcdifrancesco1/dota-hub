@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Radio,
   RefreshCw,
@@ -11,37 +12,27 @@ import {
   X
 } from 'lucide-react';
 import { useApp, findLiveGameFor } from '../context/AppContext';
-import { useOpenLiveMatch } from '../utils/liveMatchRoute';
+import { useOpenLiveMatch, liveMatchPath } from '../utils/liveMatchRoute';
 import TeamLogo from '../utils/teamLogos';
 import BetweenMapsCard from '../components/BetweenMapsCard';
 import { seriesTypeLabel } from '../utils/seriesStatus';
 import HudScore from '../components/HudScore';
 import { getHeroImg, getHeroName } from '../services/api';
-import { matchForTitle } from '../../api/_lib/matchStreams.js';
-
-// Player embutido e página de cada plataforma (embed = canal ou, no YouTube, o vídeo ao vivo)
-const PLATFORMS = {
-  twitch: {
-    label: 'Twitch',
-    player: (s) => `https://player.twitch.tv/?channel=${s.embed}&parent=${window.location.hostname}&autoplay=false`,
-    page: (s) => `https://www.twitch.tv/${s.embed}`
-  },
-  youtube: {
-    label: 'YouTube',
-    player: (s) => `https://www.youtube.com/embed/${s.embed}`,
-    page: (s) => `https://www.youtube.com/watch?v=${s.embed}`
-  },
-  kick: {
-    label: 'Kick',
-    player: (s) => `https://player.kick.com/${s.embed}?autoplay=false`,
-    page: (s) => `https://kick.com/${s.embed}`
-  }
-};
+import { PLATFORMS, FOCUS, useLiveStreams, StreamFrame, StreamsError, channelLabel, platformLabel } from '../components/LiveStreams';
 
 // Quantos canais cabem lado a lado sem cada player ficar pequeno demais
 const MAX_SIDE_BY_SIDE = 4;
-// Foco visível de teclado em todos os controles da página
-const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400';
+
+// Canais agrupados por confronto (a ordem dos times não importa): um grupo por partida
+function groupByMatch(list) {
+  const byMatch = new Map();
+  for (const s of list || []) {
+    const key = [s.timeA, s.timeB].map((t) => t.toLowerCase()).sort().join('|');
+    if (!byMatch.has(key)) byMatch.set(key, { key, timeA: s.timeA, timeB: s.timeB, streams: [] });
+    byMatch.get(key).streams.push(s);
+  }
+  return [...byMatch.values()];
+}
 
 export default function LivePage() {
   const {
@@ -55,100 +46,37 @@ export default function LivePage() {
   } = useApp();
 
   const openLiveMatch = useOpenLiveMatch();
-  // Mapas ao vivo + séries em andamento esperando o próximo mapa
-  const liveTotal = (liveGames?.length || 0) + (betweenMaps?.length || 0);
   const [activeStream, setActiveStream] = useState(null);
   const [showStream, setShowStream] = useState(true);
   const [theaterMode, setTheaterMode] = useState(false);
   // Lado a lado: vários canais ao mesmo tempo (clicar num canal põe ou tira da tela)
   const [multi, setMulti] = useState(false);
   const [grid, setGrid] = useState([]);
+  const [gridFull, setGridFull] = useState(false);
 
-  // Só os canais (Twitch, YouTube, Kick) que estão transmitindo uma partida agora (/api/live?streams=1);
-  // null enquanto carrega
-  const [matchStreams, setMatchStreams] = useState(null);
-  const userPicked = useRef(false);
-  useEffect(() => {
-    let cancelled = false;
-    const load = () => fetch('/api/live?streams=1')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (cancelled) return;
-        // Canais sem partida identificada ficam: o título ainda pode apontar um jogo ao vivo (ver streams)
-        const found = (data?.streams || []).map((s) => ({
-          // O mesmo vídeo do YouTube pode servir a duas partidas do mesmo stream
-          id: `${s.platform || 'twitch'}:${s.embed || s.channel}:${s.timeA || ''}`,
-          key: `live-${s.platform || 'twitch'}-${s.embed || s.channel}-${s.timeA || ''}`,
-          platform: s.platform || 'twitch',
-          embed: s.embed || s.channel,
-          name: s.channel,
-          lang: s.lang,
-          title: s.title,
-          timeA: s.timeA,
-          timeB: s.timeB
-        }));
-        setMatchStreams(found);
-        // Lado a lado: tira da tela os canais que saíram do ar
-        setGrid((cur) => cur.map((g) => found.find((s) => s.id === g.id)).filter(Boolean));
-        // Até a pessoa escolher, fica no primeiro canal; se o escolhido saiu do ar, troca também
-        setActiveStream((cur) => {
-          const still = cur && found.find((s) => s.id === cur.id);
-          if (still && userPicked.current) return still;
-          userPicked.current = false;
-          return still || found.find((s) => s.timeA) || null;
-        });
-      })
-      .catch(() => { if (!cancelled) setMatchStreams((prev) => prev || []); });
-    load();
-    const timer = setInterval(load, 120000);
-    return () => { cancelled = true; clearInterval(timer); };
-  }, []);
+  // Canais no ar: carregando até a 1ª resposta; erro só quando nunca veio uma lista
+  const { streams, status: streamStatus, reload: reloadStreams } = useLiveStreams(liveGames);
 
   const pickStream = (s) => {
     if (multi) {
-      setGrid((cur) => (cur.some((g) => g.id === s.id) ? cur.filter((g) => g.id !== s.id) : [...cur, s].slice(-MAX_SIDE_BY_SIDE)));
+      if (grid.some((g) => g.id === s.id)) { setGrid(grid.filter((g) => g.id !== s.id)); setGridFull(false); return; }
+      // Cheio: avisa em vez de tirar um canal da tela sem a pessoa pedir
+      if (grid.length >= MAX_SIDE_BY_SIDE) { setGridFull(true); return; }
+      setGrid([...grid, s]);
       return;
     }
-    userPicked.current = true;
     setActiveStream(s);
   };
   const toggleMulti = () => {
     if (multi) {
-      if (grid[0]) { userPicked.current = true; setActiveStream(grid[0]); }
+      if (grid[0]) setActiveStream(grid[0]);
     } else {
       setGrid(activeStream ? [activeStream] : []);
     }
+    setGridFull(false);
     setMulti(!multi);
   };
-  const isOnScreen = (s) => (multi ? grid.some((g) => g.id === s.id) : activeStream?.key === s.key);
-  const playerFor = (s) => (
-    <iframe
-      key={s.id}
-      src={PLATFORMS[s.platform].player(s)}
-      height="100%"
-      width="100%"
-      allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-      allowFullScreen
-      title={`${s.timeA} x ${s.timeB} · ${s.name}`}
-      className="w-full h-full border-0"
-    />
-  );
-  // A Liquipedia põe o link só na 1ª partida de cada stream, e o título cita várias
-  // ("Aurora vs Astra, Yandex vs NAVI"): se a partida ligada ao canal não está ao vivo,
-  // fica a do título que a Valve mostra ao vivo agora.
-  const streams = useMemo(() => {
-    if (!matchStreams) return matchStreams;
-    // Vale mesmo sem jogo na Valve (ela às vezes some com os jogos por minutos): a API só devolve canal
-    // ao vivo na Twitch/Kick ou live do dia no YouTube de partida da agenda começada e sem vencedor
-    const live = (liveGames || []).map((g) => ({ timeA: g.radiant_name || g.team1, timeB: g.dire_name || g.team2 }));
-    return matchStreams.map((s) => {
-      if (s.timeA && findLiveGameFor({ timeA: s.timeA, timeB: s.timeB }, liveGames)) return s;
-      const now = matchForTitle(s.title, live);
-      return now ? { ...s, timeA: now.timeA, timeB: now.timeB } : s;
-    }).filter((s, i, all) => s.timeA && s.timeB
-      // Duas partidas do mesmo stream trocadas para o jogo ao vivo viram um botão só
-      && all.findIndex((o) => o.platform === s.platform && o.embed === s.embed && findLiveGameFor({ timeA: o.timeA, timeB: o.timeB }, [{ radiant_name: s.timeA, dire_name: s.timeB }])) === i);
-  }, [matchStreams, liveGames]);
+  const isOnScreen = (s) => (multi ? grid.some((g) => g.id === s.id) : activeStream?.id === s.id);
   const current = (s) => (s && streams?.find((x) => x.id === s.id)) || s;
   // O canal na tela tem que estar na lista: sem escolha (ou se o escolhido saiu dela), abre o primeiro ou nenhum
   useEffect(() => {
@@ -157,16 +85,9 @@ export default function LivePage() {
     setGrid((cur) => (cur.every((g) => streams.some((x) => x.id === g.id)) ? cur : cur.filter((g) => streams.some((x) => x.id === g.id))));
   }, [activeStream, streams]);
   // Partidas no ar pelos canais que a Valve não está listando: uma por confronto
-  const streamOnlyMatches = useMemo(() => {
-    const byMatch = new Map();
-    for (const s of streams || []) {
-      if ((liveGames || []).some((g) => findLiveGameFor({ timeA: s.timeA, timeB: s.timeB }, [g]))) continue;
-      const key = [s.timeA, s.timeB].map((t) => t.toLowerCase()).sort().join('|');
-      if (!byMatch.has(key)) byMatch.set(key, { key, timeA: s.timeA, timeB: s.timeB, streams: [] });
-      byMatch.get(key).streams.push(s);
-    }
-    return [...byMatch.values()];
-  }, [streams, liveGames]);
+  const streamOnlyMatches = groupByMatch((streams || []).filter((s) =>
+    !(liveGames || []).some((g) => findLiveGameFor({ timeA: s.timeA, timeB: s.timeB }, [g]))));
+  const streamGroups = groupByMatch(streams);
   // Série "entre mapas" que está no ar num canal: vale o card do canal (sem a Valve toda série cai aqui)
   const quietBetween = (betweenMaps || []).filter((b) => !streamOnlyMatches.some((m) =>
     findLiveGameFor({ timeA: m.timeA, timeB: m.timeB }, [{ radiant_name: b.timeA, dire_name: b.timeB }])));
@@ -197,7 +118,7 @@ export default function LivePage() {
             </h1>
           </div>
           <p className="text-gray-400 text-xs sm:text-sm">
-            Partidas profissionais em andamento, atualizadas a cada 30 segundos, com os canais da Twitch, do YouTube e da Kick que estão transmitindo cada partida.
+            Partidas profissionais em andamento e os canais da Twitch, do YouTube e da Kick que transmitem cada uma.
           </p>
         </div>
 
@@ -232,84 +153,96 @@ export default function LivePage() {
       {/* REPRODUTOR DE STREAM INTEGRADO (TWITCH / EMBED) */}
       {showStream && (
         <div className="mb-8 rounded-3xl overflow-hidden glass-panel">
-          {/* BARRA DE CANAIS DA TRANSMISSÃO */}
-          <div className="p-3.5 bg-surface-2/80 border-b border-line flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={`w-2.5 h-2.5 rounded-full ${activeStream || grid.length ? 'animate-pulse bg-purple-500' : 'bg-gray-600'}`} aria-hidden="true"></span>
-              <span className="font-medium text-white">{multi ? 'Lado a lado:' : 'Canal ativo:'}</span>
-              {multi ? (
-                <span className="text-gray-300">
-                  {grid.length} de {MAX_SIDE_BY_SIDE} canais · clique num canal para pôr ou tirar da tela
-                </span>
-              ) : activeStream ? (
-                <>
-                  <span className="text-purple-400 font-mono font-medium">{activeStream.name}</span>
-                  {activeStream.lang && (
-                    <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                      {activeStream.lang}
-                    </span>
-                  )}
-                  <span className="text-gray-300">· {current(activeStream).timeA} x {current(activeStream).timeB}</span>
-                  <a
-                    href={PLATFORMS[activeStream.platform].page(activeStream)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-medium text-gray-400 hover:text-amber-400 transition-colors"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Abrir no {PLATFORMS[activeStream.platform].label}</span>
-                  </a>
-                </>
-              ) : (
-                <span className="text-gray-400">nenhum</span>
-              )}
-            </div>
+          {/* BARRA DE CANAIS: o que está na tela e os modos à direita; os canais agrupados por partida embaixo */}
+          <div className="p-3.5 bg-surface-2/80 border-b border-line flex flex-col gap-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 min-w-0" aria-live="polite">
+                <span className={`w-2.5 h-2.5 rounded-full ${activeStream || grid.length ? 'bg-purple-500' : 'bg-gray-600'}`} aria-hidden="true"></span>
+                <span className="font-medium text-white">{multi ? 'Lado a lado:' : 'Canal ativo:'}</span>
+                {streamStatus === 'loading' ? (
+                  <span className="text-gray-400">carregando canais…</span>
+                ) : streamStatus === 'error' ? (
+                  <span className="text-gray-400">não deu para buscar os canais</span>
+                ) : multi ? (
+                  <span className={gridFull ? 'text-amber-300' : 'text-gray-300'}>
+                    {gridFull
+                      ? `Já são ${MAX_SIDE_BY_SIDE} canais na tela: tire um para pôr outro`
+                      : `${grid.length} de ${MAX_SIDE_BY_SIDE} canais · clique num canal para pôr ou tirar da tela`}
+                  </span>
+                ) : activeStream ? (
+                  <>
+                    <span className="text-purple-300 font-medium">{channelLabel(activeStream)}</span>
+                    <span className="text-gray-400">{platformLabel(activeStream)}</span>
+                    <span className="text-gray-300">· {current(activeStream).timeA} x {current(activeStream).timeB}</span>
+                    <a
+                      href={PLATFORMS[activeStream.platform].page(activeStream)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`inline-flex items-center gap-1 text-xs font-medium text-gray-400 hover:text-white transition-colors ${FOCUS}`}
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Abrir no {PLATFORMS[activeStream.platform].label}</span>
+                    </a>
+                  </>
+                ) : (
+                  <span className="text-gray-400">nenhum canal no ar</span>
+                )}
+              </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {streams?.map((s) => (
+              {/* Modos de exibição, separados dos canais */}
+              <div className="flex items-center gap-1.5">
                 <button
-                  key={s.key}
                   type="button"
-                  onClick={() => pickStream(s)}
-                  aria-pressed={isOnScreen(s)}
-                  title={s.title || s.name}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border text-xs font-medium transition-colors ${FOCUS} ${
-                    isOnScreen(s)
-                      ? 'bg-purple-600 border-purple-600 text-on-accent'
-                      : 'bg-surface-2 border-line text-gray-400 hover:text-white hover:border-line-strong'
+                  onClick={toggleMulti}
+                  aria-pressed={multi}
+                  title={multi ? 'Voltar para um canal' : 'Ver vários canais lado a lado'}
+                  className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-3 py-1 rounded-xl border text-xs font-medium transition-colors ${FOCUS} ${
+                    multi ? 'bg-purple-950/60 border-purple-700/60 text-purple-300' : 'bg-surface-2 border-line text-gray-400 hover:text-white hover:border-line-strong'
                   }`}
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />
-                  {s.timeA} x {s.timeB}
-                  <span className="text-[11px] opacity-70">{PLATFORMS[s.platform].label}</span>
-                  {s.lang && <span className="text-[11px] uppercase opacity-70">{s.lang}</span>}
+                  <LayoutGrid className="w-4 h-4" aria-hidden="true" />
+                  <span>Lado a lado</span>
                 </button>
-              ))}
-
-              <button
-                type="button"
-                onClick={toggleMulti}
-                aria-pressed={multi}
-                title={multi ? 'Voltar para um canal' : 'Ver vários canais lado a lado'}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border text-xs font-medium transition-colors ${FOCUS} ${
-                  multi ? 'bg-purple-950/60 border-purple-700/60 text-purple-300' : 'bg-surface-2 border-line text-gray-400 hover:text-white hover:border-line-strong'
-                }`}
-              >
-                <LayoutGrid className="w-4 h-4" />
-                <span>Lado a lado</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setTheaterMode(!theaterMode)}
-                aria-pressed={theaterMode}
-                aria-label={theaterMode ? 'Sair do modo teatro' : 'Modo teatro'}
-                title={theaterMode ? 'Sair do modo teatro' : 'Modo teatro'}
-                className={`p-1.5 rounded-xl bg-surface-2 border border-line text-gray-400 hover:text-white hover:border-line-strong transition-colors ${FOCUS}`}
-              >
-                {theaterMode ? <Minimize2 className="w-4 h-4" aria-hidden="true" /> : <Maximize2 className="w-4 h-4" aria-hidden="true" />}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setTheaterMode(!theaterMode)}
+                  aria-pressed={theaterMode}
+                  aria-label={theaterMode ? 'Sair do modo teatro' : 'Modo teatro'}
+                  title={theaterMode ? 'Sair do modo teatro' : 'Modo teatro'}
+                  className={`inline-flex items-center justify-center min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 p-1.5 rounded-xl bg-surface-2 border border-line text-gray-400 hover:text-white hover:border-line-strong transition-colors ${FOCUS}`}
+                >
+                  {theaterMode ? <Minimize2 className="w-4 h-4" aria-hidden="true" /> : <Maximize2 className="w-4 h-4" aria-hidden="true" />}
+                </button>
+              </div>
             </div>
+
+            {streamGroups.length > 0 && (
+              <div className="flex flex-col gap-2">
+                {streamGroups.map((g) => (
+                  <div key={g.key} role="group" aria-label={`Canais de ${g.timeA} x ${g.timeB}`} className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-gray-400">{g.timeA} x {g.timeB}</span>
+                    {g.streams.map((s) => (
+                      <button
+                        key={s.key}
+                        type="button"
+                        onClick={() => pickStream(s)}
+                        aria-pressed={isOnScreen(s)}
+                        aria-label={`${channelLabel(s)}, ${platformLabel(s)}`}
+                        title={s.title || channelLabel(s)}
+                        className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-3 py-1 rounded-xl border text-xs font-medium transition-colors ${FOCUS} ${
+                          isOnScreen(s)
+                            ? 'bg-purple-600 border-purple-600 text-on-accent'
+                            : 'bg-surface-2 border-line text-gray-300 hover:text-white hover:border-line-strong'
+                        }`}
+                      >
+                        {channelLabel(s)}
+                        <span className="text-[11px] opacity-80">{platformLabel(s)}</span>
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* PLAYER RESPONSIVO */}
@@ -322,14 +255,14 @@ export default function LivePage() {
             >
               {grid.map((s) => (
                 <div key={s.id} className="relative aspect-video bg-black">
-                  {playerFor(s)}
+                  <StreamFrame s={s} />
                   <button
                     type="button"
                     onClick={() => pickStream(s)}
-                    aria-label={`Tirar da tela: ${current(s).timeA} x ${current(s).timeB}, ${PLATFORMS[s.platform].label}`}
+                    aria-label={`Tirar da tela: ${channelLabel(s)}, ${current(s).timeA} x ${current(s).timeB}`}
                     className={`absolute top-2 right-2 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/70 text-[11px] text-gray-200 hover:text-white ${FOCUS}`}
                   >
-                    {current(s).timeA} x {current(s).timeB} · {PLATFORMS[s.platform].label}
+                    {channelLabel(s)} · {current(s).timeA} x {current(s).timeB}
                     <X className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
@@ -337,8 +270,10 @@ export default function LivePage() {
             </div>
             </div>
           ) : (
-          <div className={`w-full bg-black ${!multi && !activeStream && streams?.length === 0 ? 'py-10' : theaterMode ? 'aspect-[21/9] max-h-[70vh]' : 'aspect-video max-h-[580px]'}`}>
-            {!multi && activeStream ? playerFor(activeStream) : multi ? (
+          <div className={`w-full bg-black ${!multi && !activeStream && streamStatus !== 'loading' ? 'py-10' : theaterMode ? 'aspect-[21/9] max-h-[70vh]' : 'aspect-video max-h-[580px]'}`}>
+            {!multi && activeStream ? <StreamFrame s={activeStream} /> : streamStatus === 'error' ? (
+              <StreamsError onRetry={reloadStreams} />
+            ) : multi ? (
               <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-center px-6">
                 <LayoutGrid className="w-10 h-10 text-gray-600" aria-hidden="true" />
                 <p className="text-sm font-medium text-gray-200">Escolha os canais acima</p>
@@ -346,8 +281,10 @@ export default function LivePage() {
               </div>
             ) : (
               <div className="w-full h-full flex flex-col items-center justify-center gap-3 text-center px-6">
-                {matchStreams === null ? (
-                  <RefreshCw className="w-6 h-6 text-gray-500 animate-spin" />
+                {streamStatus === 'loading' ? (
+                  <p className="flex items-center gap-2 text-xs text-gray-400" role="status">
+                    <RefreshCw className="w-5 h-5 animate-spin" aria-hidden="true" /> Carregando canais…
+                  </p>
                 ) : (
                   <>
                     <Tv className="w-8 h-8 text-gray-600" aria-hidden="true" />
@@ -365,10 +302,12 @@ export default function LivePage() {
       {/* SEÇÃO DE PARTIDAS AO VIVO */}
       <div className="mb-8">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="dota-heading text-xs flex items-center gap-2.5">
-            <span>Partidas ao vivo</span>
-            <span className={`font-mono tracking-normal text-[11px] px-2 py-0.5 rounded-full border ${onAir > 0 ? 'text-white bg-red-500/15 border-red-500/30' : 'text-gray-400 bg-surface-2 border-line'}`}>{onAir}</span>
-          </h2>
+          <div className="flex items-center gap-2.5">
+            <h2 className="dota-heading text-xs">Partidas ao vivo</h2>
+            <span className={`font-mono tabular-nums text-[11px] px-2 py-0.5 rounded-full border ${onAir > 0 ? 'text-white bg-red-500/15 border-red-500/30' : 'text-gray-400 bg-surface-2 border-line'}`}>
+              {onAir}<span className="sr-only"> {onAir === 1 ? 'partida' : 'partidas'} no ar</span>
+            </span>
+          </div>
           <span className="text-[11px] text-gray-400">
             Atualiza a cada 30 segundos
           </span>
@@ -399,6 +338,7 @@ export default function LivePage() {
                 game={game}
                 constants={constants}
                 streams={streamsForGame(game)}
+                streamsFailed={streamStatus === 'error'}
                 onOpen={() => openLiveMatch(game)}
                 onWatch={(st) => {
                   pickStream(st);
@@ -519,10 +459,11 @@ function StreamOnlyCard({ match, onWatch }) {
               key={st.key}
               type="button"
               onClick={() => onWatch(st)}
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-purple-600/20 border border-purple-500/30 text-purple-300 hover:bg-purple-600 hover:text-on-accent transition-colors ${FOCUS}`}
+              aria-label={`Assistir em ${channelLabel(st)}, ${platformLabel(st)}`}
+              className={`${WATCH_CHIP} ${FOCUS}`}
             >
               <Tv className="w-3 h-3" aria-hidden="true" />
-              {PLATFORMS[st.platform].label}{st.lang ? ` ${st.lang.toUpperCase()}` : ''}
+              {platformLabel(st)}
             </button>
           ))}
         </div>
@@ -532,7 +473,27 @@ function StreamOnlyCard({ match, onWatch }) {
   );
 }
 
-function LiveHudCard({ game, constants, streams, onOpen, onWatch }) {
+// Botão de canal dentro dos cards (36px de altura no toque)
+const WATCH_CHIP = 'inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded-lg text-xs sm:text-[11px] font-medium bg-purple-600/20 border border-purple-500/30 text-purple-300 hover:bg-purple-600 hover:text-on-accent transition-colors';
+
+// No celular: time e lado em cima da fileira de heróis dele
+function SideLabel({ name, side, game }) {
+  const radiant = side === 'Radiant';
+  return (
+    <div className="sm:hidden flex items-center gap-2 mb-1.5 min-w-0">
+      <TeamLogo
+        teamName={name}
+        teamId={radiant ? (game.team_id_radiant || game.radiant_team_id || game.radiant_team?.team_id) : (game.team_id_dire || game.dire_team_id || game.dire_team?.team_id)}
+        logoUrl={radiant ? (game.radiant_logo || game.logoA) : (game.dire_logo || game.logoB)}
+        className="w-5 h-5 shrink-0"
+      />
+      <span className="text-xs font-semibold text-white truncate">{name}</span>
+      <span className={`text-[11px] font-medium ${radiant ? 'text-emerald-400' : 'text-rose-400'}`}>{side}</span>
+    </div>
+  );
+}
+
+function LiveHudCard({ game, constants, streams, streamsFailed, onOpen, onWatch }) {
   const radName = game.radiant_name || game.team1 || 'Radiant';
   const direName = game.dire_name || game.team2 || 'Dire';
   const radKills = game.radiant_score ?? game.score1 ?? 0;
@@ -562,20 +523,26 @@ function LiveHudCard({ game, constants, streams, onOpen, onWatch }) {
 
       {/* Barra do jogo */}
       <div className="grid grid-cols-2 sm:grid-cols-[1fr_auto_1fr] items-center gap-2">
-        <div className="col-span-2 sm:col-span-1 sm:order-1 grid grid-cols-5 gap-1 p-1 rounded-md bg-gradient-to-r from-transparent to-emerald-500/10">
-          {radiant.map((p, i) => <HeroSlot key={`r${i}`} p={p} constants={constants} />)}
+        <div className="col-span-2 sm:col-span-1 sm:order-1">
+          <SideLabel name={radName} side="Radiant" game={game} />
+          <div className="grid grid-cols-5 gap-1 p-1 rounded-md bg-gradient-to-r from-transparent to-emerald-500/10">
+            {radiant.map((p, i) => <HeroSlot key={`r${i}`} p={p} constants={constants} />)}
+          </div>
         </div>
         <div className="col-span-2 sm:col-span-1 order-first sm:order-2">
           <HudScore radKills={radKills} direKills={direKills} duration={game.duration} goldLead={goldLead}
             radWins={game.radiant_series_wins} direWins={game.dire_series_wins} winsNeeded={winsNeeded} />
         </div>
-        <div className="col-span-2 sm:col-span-1 sm:order-3 grid grid-cols-5 gap-1 p-1 rounded-md bg-gradient-to-l from-transparent to-rose-500/10">
-          {dire.map((p, i) => <HeroSlot key={`d${i}`} p={p} constants={constants} />)}
+        <div className="col-span-2 sm:col-span-1 sm:order-3">
+          <SideLabel name={direName} side="Dire" game={game} />
+          <div className="grid grid-cols-5 gap-1 p-1 rounded-md bg-gradient-to-l from-transparent to-rose-500/10">
+            {dire.map((p, i) => <HeroSlot key={`d${i}`} p={p} constants={constants} />)}
+          </div>
         </div>
       </div>
 
-      {/* Times */}
-      <div className="grid grid-cols-2 items-center gap-3">
+      {/* Times (no celular o nome já vem em cima de cada fileira de heróis) */}
+      <div className="hidden sm:grid grid-cols-2 items-center gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <TeamLogo teamName={radName} teamId={game.team_id_radiant || game.radiant_team_id || game.radiant_team?.team_id}
             logoUrl={game.radiant_logo || game.logoA} className="w-8 h-8 lg:w-10 lg:h-10 shrink-0" />
@@ -602,23 +569,26 @@ function LiveHudCard({ game, constants, streams, onOpen, onWatch }) {
               key={st.key}
               type="button"
               onClick={(e) => { e.stopPropagation(); onWatch(st); }}
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-purple-600/20 border border-purple-500/30 text-purple-300 hover:bg-purple-600 hover:text-on-accent transition-colors ${FOCUS}`}
+              aria-label={`Assistir em ${channelLabel(st)}, ${platformLabel(st)}`}
+              className={`${WATCH_CHIP} ${FOCUS}`}
             >
               <Tv className="w-3 h-3" aria-hidden="true" />
-              {PLATFORMS[st.platform].label}{st.lang ? ` ${st.lang.toUpperCase()}` : ''}
+              {platformLabel(st)}
             </button>
           )) : (
-            <span className="text-[11px] text-gray-400">Sem transmissão encontrada</span>
+            <span className="text-[11px] text-gray-400">{streamsFailed ? 'Canais indisponíveis no momento' : 'Sem transmissão encontrada'}</span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); onOpen(); }}
-          className={`shrink-0 flex items-center gap-1 rounded-lg text-xs font-semibold text-amber-400 hover:text-amber-300 ${FOCUS}`}
+        {/* Link de verdade: abre em nova aba com o botão do meio ou Ctrl+clique */}
+        <Link
+          to={liveMatchPath(game)}
+          state={{ game }}
+          onClick={(e) => e.stopPropagation()}
+          className={`shrink-0 flex items-center gap-1 min-h-[36px] sm:min-h-0 rounded-lg text-xs font-semibold text-amber-400 hover:text-amber-300 ${FOCUS}`}
         >
           Ver partida
-          <ChevronRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-        </button>
+          <ChevronRight className="w-4 h-4" aria-hidden="true" />
+        </Link>
       </div>
     </article>
   );
