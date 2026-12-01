@@ -9,22 +9,13 @@ import { isSeriesOngoing, wikiScore, seriesTypeLabel } from '../utils/seriesStat
 import { isSeriesMatch } from '../services/api';
 import MatchPreviewModal from '../components/MatchPreviewModal';
 import { useOpenWikiSeries } from '../utils/wikiSeries';
+import { dayOf, dayLabel, defaultDay } from '../utils/matchDays';
 
 // Nome do campeonato no topo do card: neutro, para não competir com o âmbar do time vencedor
 const CARD_TITLE = 'font-semibold truncate max-w-[200px] text-gray-300';
 const CARD_LINK = 'text-gray-300 group-hover:text-white font-medium flex items-center gap-1 transition-colors';
 
 const teamsOf = (s) => [s.team1_name || s.timeA, s.team2_name || s.timeB];
-
-// Dia da partida no horário de Brasília ("2026-12-02"): agenda e Liquipedia em timestamp, OpenDota em startTime (segundos)
-const dayOf = (s) => {
-  const secs = Number(s.timestamp) || (typeof s.startTime === 'number' ? s.startTime : 0);
-  return secs ? new Date(secs * 1000).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) : null;
-};
-const dayLabel = (day) => {
-  const [y, m, d] = day.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' });
-};
 
 export default function MatchesPage() {
   const { finishedSeries, upcomingMatches, ongoingSeries, liveGames } = useApp();
@@ -37,8 +28,8 @@ export default function MatchesPage() {
   const [selectedTournament, setSelectedTournament] = useState('all');
   const [selectedTeam, setSelectedTeam] = useState('all');
   const [search, setSearch] = useState('');
-  // Dia escolhido em cada coluna ('all' = todos)
-  const [dayFilter, setDayFilter] = useState({ encerradas: 'all', proximas: 'all' });
+  // Dia escolhido em cada coluna: 'auto' (ontem nas encerradas, amanhã nas próximas), 'all' ou "2026-12-02"
+  const [dayFilter, setDayFilter] = useState({ encerradas: 'auto', proximas: 'auto' });
 
   // Link antigo da agenda (/partidas?aba=agenda): no celular as colunas empilham, então rola até as próximas
   useEffect(() => {
@@ -107,6 +98,7 @@ export default function MatchesPage() {
       items: [...wikiDone, ...odDone].filter(matchesFilters),
       render: (s, i) => (wikiDone.includes(s) ? ongoingCard(s) : seriesCard(s, i, false)),
       newestFirst: true,
+      kind: 'finished',
       empty: 'Nenhuma série encerrada para os filtros escolhidos.'
     },
     {
@@ -127,6 +119,7 @@ export default function MatchesPage() {
       order: 'order-2 lg:order-3',
       items: upNext.filter(matchesFilters),
       render: (s, i) => seriesCard(s, i, true),
+      kind: 'upcoming',
       empty: 'Nenhuma partida agendada para os filtros escolhidos.'
     }
   ];
@@ -136,8 +129,10 @@ export default function MatchesPage() {
     if (!col.items) continue;
     col.days = [...new Set(col.items.map(dayOf).filter(Boolean))].sort();
     if (col.newestFirst) col.days.reverse();
-    // Dia que sumiu da lista (outro filtro, nova atualização) volta para todas as datas
-    const day = col.days.includes(dayFilter[col.id]) ? dayFilter[col.id] : 'all';
+    const pick = dayFilter[col.id];
+    // Sem escolha da pessoa, abre no dia padrão; um dia que sumiu da lista (outro filtro, nova atualização) também volta para ele
+    col.day = pick === 'all' || col.days.includes(pick) ? pick : defaultDay(col.days, col.kind);
+    const day = col.day;
     col.cards = col.items.filter((s) => day === 'all' || dayOf(s) === day).map(col.render);
   }
 
@@ -219,7 +214,7 @@ export default function MatchesPage() {
                   <label htmlFor={`${col.id}-dia`} className="sr-only">Dia das partidas {col.title.toLowerCase()}</label>
                   <select
                     id={`${col.id}-dia`}
-                    value={col.days.includes(dayFilter[col.id]) ? dayFilter[col.id] : 'all'}
+                    value={col.day}
                     onChange={(e) => setDayFilter((cur) => ({ ...cur, [col.id]: e.target.value }))}
                     className="ml-auto max-w-[55%] bg-surface-2 border border-line hover:border-line-strong rounded-xl px-2.5 py-1 text-xs text-white tabular-nums focus:outline-none focus:border-blue-500 dark:focus:border-amber-500/50"
                   >
