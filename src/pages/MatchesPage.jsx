@@ -16,6 +16,16 @@ const CARD_LINK = 'text-gray-300 group-hover:text-white font-medium flex items-c
 
 const teamsOf = (s) => [s.team1_name || s.timeA, s.team2_name || s.timeB];
 
+// Dia da partida no horário de Brasília ("2026-12-02"): agenda e Liquipedia em timestamp, OpenDota em startTime (segundos)
+const dayOf = (s) => {
+  const secs = Number(s.timestamp) || (typeof s.startTime === 'number' ? s.startTime : 0);
+  return secs ? new Date(secs * 1000).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) : null;
+};
+const dayLabel = (day) => {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' });
+};
+
 export default function MatchesPage() {
   const { finishedSeries, upcomingMatches, ongoingSeries, liveGames } = useApp();
   const openSeries = useOpenSeries();
@@ -27,6 +37,8 @@ export default function MatchesPage() {
   const [selectedTournament, setSelectedTournament] = useState('all');
   const [selectedTeam, setSelectedTeam] = useState('all');
   const [search, setSearch] = useState('');
+  // Dia escolhido em cada coluna ('all' = todos)
+  const [dayFilter, setDayFilter] = useState({ encerradas: 'all', proximas: 'all' });
 
   // Link antigo da agenda (/partidas?aba=agenda): no celular as colunas empilham, então rola até as próximas
   useEffect(() => {
@@ -92,7 +104,9 @@ export default function MatchesPage() {
       title: 'Encerradas',
       // No celular as colunas empilham: em andamento primeiro, depois próximas, encerradas por último
       order: 'order-3 lg:order-1',
-      cards: [...wikiDone.filter(matchesFilters).map(ongoingCard), ...odDone.filter(matchesFilters).map((s, i) => seriesCard(s, i, false))],
+      items: [...wikiDone, ...odDone].filter(matchesFilters),
+      render: (s, i) => (wikiDone.includes(s) ? ongoingCard(s) : seriesCard(s, i, false)),
+      newestFirst: true,
       empty: 'Nenhuma série encerrada para os filtros escolhidos.'
     },
     {
@@ -111,10 +125,21 @@ export default function MatchesPage() {
       id: 'proximas',
       title: 'Próximas',
       order: 'order-2 lg:order-3',
-      cards: upNext.filter(matchesFilters).map((s, i) => seriesCard(s, i, true)),
+      items: upNext.filter(matchesFilters),
+      render: (s, i) => seriesCard(s, i, true),
       empty: 'Nenhuma partida agendada para os filtros escolhidos.'
     }
   ];
+
+  // Encerradas e Próximas: dias disponíveis no seletor e cards só do dia escolhido
+  for (const col of columns) {
+    if (!col.items) continue;
+    col.days = [...new Set(col.items.map(dayOf).filter(Boolean))].sort();
+    if (col.newestFirst) col.days.reverse();
+    // Dia que sumiu da lista (outro filtro, nova atualização) volta para todas as datas
+    const day = col.days.includes(dayFilter[col.id]) ? dayFilter[col.id] : 'all';
+    col.cards = col.items.filter((s) => day === 'all' || dayOf(s) === day).map(col.render);
+  }
 
   return (
     <div className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 py-8 min-h-screen">
@@ -189,6 +214,20 @@ export default function MatchesPage() {
               <span className="font-mono tabular-nums text-[11px] text-gray-400 bg-surface-2 border border-line px-2 py-0.5 rounded-full">
                 {col.cards.length}
               </span>
+              {col.days && (
+                <>
+                  <label htmlFor={`${col.id}-dia`} className="sr-only">Dia das partidas {col.title.toLowerCase()}</label>
+                  <select
+                    id={`${col.id}-dia`}
+                    value={col.days.includes(dayFilter[col.id]) ? dayFilter[col.id] : 'all'}
+                    onChange={(e) => setDayFilter((cur) => ({ ...cur, [col.id]: e.target.value }))}
+                    className="ml-auto max-w-[55%] bg-surface-2 border border-line hover:border-line-strong rounded-xl px-2.5 py-1 text-xs text-white tabular-nums focus:outline-none focus:border-blue-500 dark:focus:border-amber-500/50"
+                  >
+                    <option value="all">Todas as datas</option>
+                    {col.days.map((d) => <option key={d} value={d}>{dayLabel(d)}</option>)}
+                  </select>
+                </>
+              )}
             </div>
             {col.cards.length ? col.cards : (
               <div className="rounded-2xl border border-dashed border-line p-6 text-center text-xs text-gray-400">
