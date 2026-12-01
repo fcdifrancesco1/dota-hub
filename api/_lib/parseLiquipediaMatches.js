@@ -19,7 +19,8 @@ export function parseLiquipediaMatches(html, options = {}) {
     if (area1Match) targetHtml = area1Match[0];
   }
 
-  const cards = targetHtml.replace(/&#95;/g, '_').split('<div class="match-ticker-card">').slice(1);
+  // Desde dez/2026 o cartão traz atributos (data-match-timestamp) depois da classe
+  const cards = targetHtml.replace(/&#95;/g, '_').split(/<div class="match-ticker-card"[\s>]/).slice(1);
 
   for (const card of cards) {
     try {
@@ -68,8 +69,8 @@ export function parseLiquipediaMatches(html, options = {}) {
         return absoluteUrl(src);
       };
 
-      // Placar: o <div> logo depois do bloco do time ("2", "W", "FF" ou vazio)
-      const getScore = (chunk) => chunk.match(/<\/span><\/div><div>([^<]*)<\/div>/)?.[1]?.trim() || '';
+      // Placar: "match-ticker-card__opponent-score" desde dez/2026 (antes, o <div> logo depois do time): "2", "W", "FF" ou vazio
+      const getScore = (chunk) => (chunk.match(/opponent-score">([^<]*)</) || chunk.match(/<\/span><\/div><div>([^<]*)<\/div>/))?.[1]?.trim() || '';
 
       const teamA = getTeam(leftPart);
       const teamB = getTeam(rightPart);
@@ -93,6 +94,8 @@ export function parseLiquipediaMatches(html, options = {}) {
       if (tourney) {
         torneio = cleanTeamText(tourney[2]).replace(/ - [A-Za-z]+ \d+$/i, '').trim() || torneio;
         try { tournamentPage = decodeURIComponent(tourney[1]); } catch { tournamentPage = tourney[1]; }
+        // A Liquipedia às vezes liga a subpágina da fase ("DreamLeague/30/Group_Stage_Round_1-3"): vale a do campeonato
+        tournamentPage = tournamentPage.replace(/\/(?:Group_Stage|Groups?|Playoffs|Main_Event|Swiss_Stage|Play-?In|Stage|Round|Day|Week)[^/]*$/i, '');
       }
 
       // 5. Transmissões: todos os canais da partida (Twitch, YouTube, Kick)

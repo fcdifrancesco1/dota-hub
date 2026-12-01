@@ -40,7 +40,12 @@ export default async function handler(req, res) {
       // 3. Séries encerradas nas últimas 12h (com placar final), marcadas como
       //    concluídas. O site as mostra até a OpenDota registrar a série — ela
       //    costuma demorar a processar as partidas.
-      const recentCompleted = parseLiquipediaMatches(result.html).filter((m) =>
+      const allMatches = parseLiquipediaMatches(result.html);
+      // Página cheia sem nenhuma partida lida: a Liquipedia mudou o HTML do cartão (já aconteceu em nov e dez/2026)
+      if (!allMatches.length && result.html.includes('match-ticker-card')) {
+        console.error('[Upcoming API] Liquipedia:Matches tem cartões, mas o parser não leu nenhum: o HTML mudou');
+      }
+      const recentCompleted = allMatches.filter((m) =>
         m.isCompleted && m.timestamp && now - m.timestamp < 12 * 3600 * 1000 &&
         !strictlyUpcoming.some((u) => u.timeA === m.timeA && u.timeB === m.timeB && u.timestamp === m.timestamp)
       );

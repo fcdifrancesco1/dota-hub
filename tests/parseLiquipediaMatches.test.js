@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { parseLiquipediaMatches } from '../api/_lib/parseLiquipediaMatches.js';
 import { wikiScore } from '../src/utils/seriesStatus.js';
 
-// Cartão no formato do HTML da "Liquipedia:Matches" desde nov/2026 (só o que o parser lê)
-const team = (name, score, won) => `<div class="match-ticker-card&#95;&#95;opponent${won ? ' winner' : ''}"><div class="block-team"><span class="team-template-image-icon"><a href="/dota2/${name}" title="${name}"><img alt="" src="/commons/images/${name}.png" /></a></span><span class="name team-name-dynamic"><a href="/dota2/${name}" title="${name}"><div class="team-shortname">${name.slice(0, 3)}</div><div class="team-bracketname">${name}</div><div class="team-name">${name}</div></a></span></div><div>${score}</div></div>`;
-const block = ({ a, b, scoreA, scoreB, winner, fmt = 'Bo3', stream = '' }) => `<div class="match-ticker-card"><div class="match-ticker-card&#95;&#95;header"><span class="match-info-countdown"><span class="timer-object" data-timestamp="1793199600">Nov 1</span></span><div>November 1 - Playoffs - ${fmt}</div></div><div class="match-ticker-card&#95;&#95;opponents">${team(a, scoreA, winner === 'a')}${team(b, scoreB, winner === 'b')}</div><div class="match-ticker-card-tournament"><span class="match-ticker-card-tournament-wrapper"><span class="match-ticker-card-tournament-name"><a href="/dota2/Esports_Pro_Circuit/3#Playoffs" title="Esports Pro Circuit/3">EPC Season 3</a></span></span></div><div class="match-info-links">${stream}</div></div>`;
+// Cartão no formato do HTML da "Liquipedia:Matches" desde dez/2026 (só o que o parser lê)
+const team = (name, score, won) => `<div class="match-ticker-card&#95;&#95;opponent${won ? ' winner' : ''}"><div class="block-team"><span class="team-template-image-icon"><a href="/dota2/${name}" title="${name}"><img alt="" src="/commons/images/${name}.png" /></a></span><span class="name team-name-dynamic"><a href="/dota2/${name}" title="${name}"><div class="team-shortname">${name.slice(0, 3)}</div><div class="team-bracketname">${name}</div><div class="team-name">${name}</div></a></span></div><div class="match-ticker-card&#95;&#95;opponent-score">${score}</div></div>`;
+const block = ({ a, b, scoreA, scoreB, winner, fmt = 'Bo3', stream = '' }) => `<div class="match-ticker-card" data-match-timestamp="1793199600" data-match-timezone-offset="3600"><div class="match-ticker-card&#95;&#95;header"><span class="match-info-countdown"><span class="timer-object" data-timestamp="1793199600">Nov 1</span></span><div>November 1 - Playoffs - ${fmt}</div></div><div class="match-ticker-card&#95;&#95;opponents">${team(a, scoreA, winner === 'a')}${team(b, scoreB, winner === 'b')}</div><div class="match-ticker-card-tournament"><span class="match-ticker-card-tournament-wrapper"><span class="match-ticker-card-tournament-name"><a href="/dota2/Esports_Pro_Circuit/3#Playoffs" title="Esports Pro Circuit/3">EPC Season 3</a></span></span></div><div class="match-info-links">${stream}</div></div>`;
 
 test('série encerrada com placar: lê placar, formato, vencedor e campeonato', () => {
   const [m] = parseLiquipediaMatches(block({ a: 'Team Spirit', b: 'OG', scoreA: 2, scoreB: 1, winner: 'a' }));
@@ -44,4 +44,12 @@ test('lê nome curto, logo e todas as transmissões da partida', () => {
     'https://liquipedia.net/dota2/Special:Stream/twitch/ESL_Dota_2',
     'https://liquipedia.net/dota2/Special:Stream/youtube/ESL_Dota2/UGYWrYZUjy0'
   ]);
+});
+
+test('cartão com atributos e link da fase: acha a partida e liga ao campeonato', () => {
+  const html = block({ a: 'Xtreme Gaming', b: 'Team Nemesis', scoreA: '', scoreB: '' })
+    .replace('/dota2/Esports_Pro_Circuit/3#Playoffs', '/dota2/DreamLeague/30/Group_Stage_Round_1-3#Round_1');
+  const [m] = parseLiquipediaMatches(html);
+  assert.equal(m.timeA, 'Xtreme Gaming');
+  assert.equal(m.tournamentPage, 'DreamLeague/30');
 });
