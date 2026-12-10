@@ -53,3 +53,14 @@ test('cartão com atributos e link da fase: acha a partida e liga ao campeonato'
   assert.equal(m.timeA, 'Xtreme Gaming');
   assert.equal(m.tournamentPage, 'DreamLeague/30');
 });
+
+test('agenda: lê a seção "upcoming" mesmo com o marcador 1/2 repetido nos botões do topo', () => {
+  const up = block({ a: 'Team Yandex', b: '1w Team', scoreA: 1, scoreB: 0 });
+  const done = block({ a: 'Team Liquid', b: 'LGD Gaming', scoreA: 2, scoreB: 0, winner: 'a' });
+  const html = '<div data-toggle-area-content="1"><div>botões</div></div><div data-toggle-area-content="2">x</div>' +
+    `<div data-match-ticker-type="upcoming" data-toggle-area-content="1">${up}</div>` +
+    `<div data-toggle-area-content="2" data-match-ticker-type="recent">${done}</div>`;
+  const list = parseLiquipediaMatches(html, { onlyUpcoming: true });
+  assert.deepEqual(list.map((m) => m.timeA), ['Team Yandex']);
+  assert.equal(parseLiquipediaMatches(html).length, 2);
+});

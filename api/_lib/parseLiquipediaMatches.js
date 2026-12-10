@@ -13,10 +13,17 @@ export function parseLiquipediaMatches(html, options = {}) {
   if (!html) return matches;
 
   let targetHtml = html;
-  // Se solicitado apenas jogos agendados/futuros, foca na seção data-toggle-area-content="1"
+  // Só os jogos agendados/em andamento: a seção data-match-ticker-type="upcoming" até a "recent".
+  // Desde dez/2026 o data-toggle-area-content="1" também aparece nos botões do topo, então não serve de âncora.
   if (options.onlyUpcoming) {
-    const area1Match = html.match(/data-toggle-area-content="1"[\s\S]*?(?:data-toggle-area-content="2"|$)/);
-    if (area1Match) targetHtml = area1Match[0];
+    const start = html.indexOf('data-match-ticker-type="upcoming"');
+    if (start >= 0) {
+      const end = html.indexOf('data-match-ticker-type="recent"', start);
+      targetHtml = html.slice(start, end > start ? end : undefined);
+    } else {
+      const area1Match = html.match(/data-toggle-area-content="1"[\s\S]*?(?:data-toggle-area-content="2"|$)/);
+      if (area1Match) targetHtml = area1Match[0];
+    }
   }
 
   // Desde dez/2026 o cartão traz atributos (data-match-timestamp) depois da classe

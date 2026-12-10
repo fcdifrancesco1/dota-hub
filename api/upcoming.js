@@ -44,6 +44,9 @@ export default async function handler(req, res) {
       // Página cheia sem nenhuma partida lida: a Liquipedia mudou o HTML do cartão (já aconteceu em nov e dez/2026)
       if (!allMatches.length && result.html.includes('match-ticker-card')) {
         console.error('[Upcoming API] Liquipedia:Matches tem cartões, mas o parser não leu nenhum: o HTML mudou');
+      } else if (!parsedMatches.length && allMatches.some((m) => !m.isCompleted)) {
+        // Partidas sem resultado na página, mas nenhuma na seção de próximos jogos (aconteceu em dez/2026)
+        console.error('[Upcoming API] Seção de próximos jogos vazia com partidas em aberto na página: o HTML mudou');
       }
       const recentCompleted = allMatches.filter((m) =>
         m.isCompleted && m.timestamp && now - m.timestamp < 12 * 3600 * 1000 &&
