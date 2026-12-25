@@ -10,7 +10,7 @@ function apiMiddlewarePlugin() {
           try {
             const url = new URL(req.url, 'http://localhost');
             const routeName = url.pathname.replace(/^\/api\//, '').replace(/\/$/, '');
-            const handlerPath = `./api/${routeName}.js`;
+            const handlerUrl = new URL(`./api/${routeName}.js?t=${Date.now()}`, import.meta.url).href;
 
             if (!res.status) {
               res.status = function (statusCode) {
@@ -26,7 +26,7 @@ function apiMiddlewarePlugin() {
               };
             }
 
-            const module = await import(`${handlerPath}?t=${Date.now()}`);
+            const module = await import(handlerUrl);
             if (module && typeof module.default === 'function') {
               req.query = Object.fromEntries(url.searchParams.entries());
               return await module.default(req, res);
