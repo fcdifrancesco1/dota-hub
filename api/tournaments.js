@@ -72,6 +72,8 @@ async function handleImage(path, res) {
     if (!r.ok || !type.startsWith('image/')) throw new Error(`HTTP ${r.status}`);
     const body = Buffer.from(await r.arrayBuffer());
     res.setHeader('Content-Type', type);
+    // Um SVG aberto direto rodaria script no nosso domínio; em <img> este cabeçalho não muda nada
+    res.setHeader('Content-Disposition', 'attachment');
     res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=2592000, stale-while-revalidate=2592000');
     res.statusCode = 200;
     return res.end(body);

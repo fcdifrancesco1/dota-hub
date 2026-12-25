@@ -4,6 +4,7 @@ import {
   PROFILE_COOKIE, ADMIN_COOKIE, sessionsEnabled, signToken, readSession,
   setSessionCookie, clearSessionCookie, safeEqual, readJsonBody
 } from './_lib/session.js';
+import { siteOrigin } from './_lib/siteOrigin.js';
 
 const STEAM_ID64_BASE = 76561197960265728n;
 const PROFILE_MAX_AGE = 30 * 24 * 3600; // 30 dias
@@ -45,9 +46,8 @@ async function steamLogin(req, res) {
     return res.status(400).json({ ok: false, error: 'Resposta de login inválida' });
   }
   // O retorno precisa apontar para este site
-  const host = req.headers['x-forwarded-host'] || req.headers.host || '';
   try {
-    if (new URL(params.get('openid.return_to') || '').host !== host) {
+    if (new URL(params.get('openid.return_to') || '').host !== new URL(siteOrigin(req)).host) {
       return res.status(400).json({ ok: false, error: 'Endereço de retorno inválido' });
     }
   } catch {

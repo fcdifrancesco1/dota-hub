@@ -8,15 +8,14 @@
  * de consultar a Liquipedia de novo. Guarda o resultado por 30 minutos.
  * Retorna null quando a lista não está disponível (quem chama decide o plano B).
  */
+import { siteOrigin } from './siteOrigin.js';
+
 let cache = { ids: null, expiresAt: 0 };
 
 export async function getTournamentLeagueIds(req) {
   if (cache.ids && Date.now() < cache.expiresAt) return cache.ids;
   try {
-    const host = req?.headers?.['x-forwarded-host'] || req?.headers?.host;
-    if (!host) return cache.ids;
-    const proto = req.headers['x-forwarded-proto'] || (/^(localhost|127\.0\.0\.1)(:|$)/.test(host) ? 'http' : 'https');
-    const r = await fetch(`${proto}://${host}/api/tournaments`, {
+    const r = await fetch(`${siteOrigin(req)}/api/tournaments`, {
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(5000)
     });
